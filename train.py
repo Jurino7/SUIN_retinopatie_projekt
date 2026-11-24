@@ -2,12 +2,18 @@
 
 Postup:
 
-1. načte trénovací data (``data/ocni_nalez.csv``, volitelně XLSX),
-2. paralelně (joblib, n_jobs=-1) provede výběr modelu a hyperparameter
-   search přes stratifikovanou křížovou validaci s metrikou MCC,
-3. pro nejlepší model spočte out-of-fold pravděpodobnosti a na nich
+1. načte trénovací data (``data/train.csv``, volitelně XLSX),
+2. rozdělí je stratifikovaně na trénovací a nedotčenou holdout množinu
+   (poměr z ``holdout_ratio``; 0 = bez splitu),
+3. na trénovací části paralelně (joblib, n_jobs=-1) provede výběr modelu
+   a hyperparameter search přes stratifikovanou křížovou validaci
+   s metrikou MCC,
+4. pro nejlepší model spočte out-of-fold pravděpodobnosti a na nich
    naladí klasifikační práh maximalizující MCC,
-4. natrénuje finální pipeline na celých trénovacích datech a uloží ji
+5. JEDNOU vyhodnotí kompletní postup (pipeline + práh) na holdout
+   množině, kterou model ani ladění nikdy neviděly – odhad výkonu v
+   reálných podmínkách,
+6. natrénuje finální pipeline na celých trénovacích datech a uloží ji
    (i s naučeným předzpracováním a prahem) do ``models/``.
 
 Spuštění:
@@ -28,7 +34,7 @@ from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
-from sklearn.model_selection import StratifiedKFold
+from sklearn.model_selection import StratifiedKFold, train_test_split
 
 from dataio.loader import nacti_data
 from src.model import (hledej_nejlepsi_model, nalad_prah,
@@ -52,21 +58,35 @@ def _nacti_konfiguraci() -> dict:
     raise FileNotFoundError(f"Chybí konfigurace: {CONFIG_PATH}")
 
 
-def natrenuj(cesta_dat: Path, konfig: dict) -> dict:
-    """Trénink s výběrem modelu; vrací souhrn pro log a uložení."""
+def natrenuj(cesta_dat: Path, konfig: dict) -> tuple:
+    """Trénink s výběrem modelu a holdout validací; vrací (pipeline, souhrn)."""
     pocet_folds = int(konfig.get("pocet_folds", 5))
     seed = int(konfig.get("test_seed", 42))
     n_jobs = int(konfig.get("n_jobs", -1))
     max_kombinaci = int(konfig.get("max_kombinaci", 12))
     rozliseni_prahu = int(konfig.get("prah_rozliseni", 181))
+    holdout_ratio = float(konfig.get("holdout_ratio", 0.0))
 
     data = nacti_data(cesta_dat)
-    x = data.drop(columns=["target"])
-    y = data["target"].to_numpy(dtype=int)
-    print(f"[train] načteno {len(data)} vzorků, {len(x.columns)} příznaků "
+    x_vse = data.drop(columns=["target"])
+    y_vse = data["target"].to_numpy(dtype=int)
+    print(f"[train] načteno {len(data)} vzorků, {len(x_vse.columns)} příznaků "
           f"({data['target'].sum():.0f}× target=1)")
-    ch_y_bi_chyb = data.isna().sum().sum()
-    print(f"[train] počet chybějících hodnot: {int(ch_y_bi_chyb)}")
+    print(f"[train] počet chybějících hodnot: {int(data.isna().sum().sum())}")
+
+    # 0) holdout split: trénování/ladění jen na trénovací části, holdout
+    #    se použije JEDNOU na konci – simulace reálného testování.
+    if 0.0 < holdout_ratio < 0.5:
+        x, x_hold, y, y_hold = train_test_split(
+            x_vse, y_vse, test_size=holdout_ratio, random_state=seed,
+            stratify=y_vse)
+        print(f"[train] holdout split: {len(x)} trénovacích / "
+              f"{len(x_hold)} holdout vzorků (poměr {holdout_ratio})")
+    else:
+        if holdout_ratio >= 0.5:
+            raise ValueError("holdout_ratio musí být < 0.5.")
+        x, y = x_vse, y_vse
+        x_hold = y_hold = None
 
     # 1) výběr modelu + hyperparametrů (paralelní CV přes joblib)
     pipeline, report, doba_hledani = hledej_nejlepsi_model(
@@ -81,15 +101,6 @@ def natrenuj(cesta_dat: Path, konfig: dict) -> dict:
     mcc_oof_default = mcc_z_predikci(y, (proba_oof >= 0.5).astype(int))
     print(f"[train] prah={prah:.3f}: OOF MCC={mcc_oof:.4f} (práh 0.5 → {mcc_oof_default:.4f})")
 
-    # 3) finální model na celých trénovacích datech
-    pipeline.fit(x, y)
-
-    # jen pro kontrolu: performance na trénovacích datech
-    preds_in = (pipeline.predict_proba(x)[:, 1] >= prah).astype(int)
-    tp, tn, fp, fn = matice_zamen(y, preds_in)
-    print(f"[train] na trénovacích datech (in-sample, jen kontrola): "
-          f"MCC={mcc(tp, tn, fp, fn):.4f}")
-
     souhrn = {
         "model": type(pipeline.named_steps["model"]).__name__,
         "parametry": {k: v for k, v in report[0]["parametry"].items()},
@@ -100,10 +111,34 @@ def natrenuj(cesta_dat: Path, konfig: dict) -> dict:
         "oof_mcc_prah_0_5": mcc_oof_default,
         "doba_hledani_s": doba_hledani,
         "pocet_vzorku": len(data),
-        "sloupce": list(x.columns),
+        "holdout_ratio": holdout_ratio,
+        "sloupce": list(x_vse.columns),
         "report": report[:10],
         "timestamp": datetime.now().isoformat(timespec="seconds"),
     }
+
+    # 3) jednorázové vyhodnocení kompletního postupu na nedotčené holdout
+    #    množině – model ani práh ji nikdy neviděly
+    if x_hold is not None:
+        pipeline.fit(x, y)
+        proba_hold = pipeline.predict_proba(x_hold)[:, 1]
+        preds_hold = (proba_hold >= prah).astype(int)
+        tp, tn, fp, fn = matice_zamen(y_hold, preds_hold)
+        mcc_holdout = mcc(tp, tn, fp, fn)
+        souhrn["holdout_mcc"] = mcc_holdout
+        souhrn["holdout_matice"] = {"tp": tp, "tn": tn, "fp": fp, "fn": fn}
+        print(f"[train] HOLDOUT ({len(y_hold)} vzorků, poprvé viděny): "
+              f"MCC={mcc_holdout:.4f}")
+        print(f"[train]   matice záměn: TP={tp} TN={tn} FP={fp} FN={fn}")
+
+    # 4) finální model na CELÝCH trénovacích datech (víc dat → lepší
+    #    generalizace pro nezávislé testování vyučujícím)
+    pipeline.fit(x_vse, y_vse)
+    preds_in = (pipeline.predict_proba(x_vse)[:, 1] >= prah).astype(int)
+    tp, tn, fp, fn = matice_zamen(y_vse, preds_in)
+    print(f"[train] na celých trénovacích datech (in-sample, jen kontrola): "
+          f"MCC={mcc(tp, tn, fp, fn):.4f}")
+
     return pipeline, souhrn
 
 
