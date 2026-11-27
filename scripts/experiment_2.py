@@ -13,10 +13,12 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import PowerTransformer, RobustScaler
 
 from src.model import _oof_jeden, mcc_z_predikci
-from src.preprocessing import FeatureBuilder
+from src.preprocessing import FeatureBuilder, rozdel_data
 
 data = pd.read_csv('data/ocni_nalez.csv')
-x, y = data.drop(columns=['target']), data['target'].to_numpy(int)
+# testovací část se oddělí PŘED křížovou validací a CV běží jen na trénovací
+tren_data, _ = rozdel_data(data, test_ratio=0.15, seed=42)
+x, y = tren_data.drop(columns=['target']), tren_data['target'].to_numpy(int)
 listy = list(StratifiedKFold(5, shuffle=True, random_state=42).split(x, y))
 
 

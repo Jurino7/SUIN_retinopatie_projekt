@@ -34,11 +34,12 @@ from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
-from sklearn.model_selection import StratifiedKFold, train_test_split
+from sklearn.model_selection import StratifiedKFold
 
 from dataio.loader import nacti_data
 from src.model import (hledej_nejlepsi_model, nalad_prah,
                        oof_pravdepodobnosti, mcc_z_predikci)
+from src.preprocessing import rozdel_data
 from utils import matice_zamen, mcc
 
 ROOT = Path(__file__).resolve().parent
@@ -74,12 +75,15 @@ def natrenuj(cesta_dat: Path, konfig: dict) -> tuple:
           f"({data['target'].sum():.0f}× target=1)")
     print(f"[train] počet chybějících hodnot: {int(data.isna().sum().sum())}")
 
-    # 0) holdout split: trénování/ladění jen na trénovací části, holdout
-    #    se použije JEDNOU na konci – simulace reálného testování.
+    # 0) holdout split (z src/preprocessing.rozdel_data): trénování/ladění
+    #    jen na trénovací části, holdout se použije JEDNOU na konci –
+    #    simulace reálného testování.
     if 0.0 < holdout_ratio < 0.5:
-        x, x_hold, y, y_hold = train_test_split(
-            x_vse, y_vse, test_size=holdout_ratio, random_state=seed,
-            stratify=y_vse)
+        tren_data, hold_data = rozdel_data(data, test_ratio=holdout_ratio, seed=seed)
+        x = tren_data.drop(columns=["target"])
+        y = tren_data["target"].to_numpy(dtype=int)
+        x_hold = hold_data.drop(columns=["target"])
+        y_hold = hold_data["target"].to_numpy(dtype=int)
         print(f"[train] holdout split: {len(x)} trénovacích / "
               f"{len(x_hold)} holdout vzorků (poměr {holdout_ratio})")
     else:

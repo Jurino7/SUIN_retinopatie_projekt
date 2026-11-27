@@ -4,7 +4,7 @@ import pandas as pd
 import pytest
 
 from src.preprocessing import (BIN_CLE, EX_COLS, MA_COLS, FeatureBuilder,
-                              VSECHNY_PRIZNAKY)
+                              VSECHNY_PRIZNAKY, rozdel_data)
 
 
 def _ukazkova_data(n: int = 100, seed: int = 0) -> pd.DataFrame:
@@ -69,3 +69,30 @@ def test_binarni_pri_znaky_bez_zmeny():
     out = fb.fit_transform(x)
     for c in BIN_CLE:
         assert set(out[c].dropna().unique()).issubset({0, 1})
+
+
+def test_rozdel_data_85_15_stratifikovane():
+    data = _ukazkova_data(802)
+    data["target"] = np.r_[np.zeros(378, dtype=int), np.ones(424, dtype=int)]
+    tren, test = rozdel_data(data, test_ratio=0.15, seed=42)
+
+    # poměr 85/15 a nic se neztratilo ani nezduplikovalo
+    assert len(tren) + len(test) == len(data)
+    assert len(test) == pytest.approx(len(data) * 0.15, abs=1)
+    assert not (set(map(tuple, tren.values)) & set(map(tuple, test.values)))
+
+    # stratifikace zachovala poměr tříd v obou částech
+    podil_orig = data["target"].mean()
+    assert test["target"].mean() == pytest.approx(podil_orig, abs=0.05)
+    assert tren["target"].mean() == pytest.approx(podil_orig, abs=0.05)
+
+    # opakovatelnost se stejným seedem
+    tren2, test2 = rozdel_data(data, test_ratio=0.15, seed=42)
+    assert tren.equals(tren2) and test.equals(test2)
+
+
+def test_rozdel_data_odmita_neplatny_pomer():
+    data = _ukazkova_data(20)
+    data["target"] = np.r_[np.zeros(10, dtype=int), np.ones(10, dtype=int)]
+    with pytest.raises(ValueError):
+        rozdel_data(data, test_ratio=0.5)

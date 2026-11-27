@@ -3,6 +3,10 @@
 Poskytuje :
 
 - seznamy sloupců jednotlivých skupin příznaků,
+- ``rozdel_data`` : stratifikované rozdělení dat na trénovací a testovací
+  část (výchozí poměr 85/15), které se provádí jako první krok – ještě
+  před výpočtem statistických testů i křížové validace, aby se testovací
+  data nikdy nepodílela na žádném učení ani analýze,
 - ``FeatureBuilder`` : ošetření odlehlých hodnot + odvozené příznaky
   (agregace úrovní detektorů ma/exsudátů, log-transformace, normalizace
   dávek počtech papilou apod.),
@@ -20,8 +24,9 @@ import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.impute import SimpleImputer
+from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import PowerTransformer, RobustScaler, StandardScaler
+from sklearn.preprocessing import RobustScaler, StandardScaler
 
 # ---------------------------------------------------------------------------
 # Skupiny sloupců (viz zadání / datový slovník)
@@ -35,6 +40,28 @@ DIST_COLS = ["vzdalenost_makula_papila", "prumer_papily"]
 
 VSECHNY_PRIZNAKY = ["kvalita", "prescreening", *MA_COLS, *EX_COLS,
                     "vzdalenost_makula_papila", "prumer_papily", "am_fm_klasifikace"]
+
+# ---------------------------------------------------------------------------
+# Rozdělení dat na trénovací a testovací část
+# ---------------------------------------------------------------------------
+
+
+def rozdel_data(data: pd.DataFrame, test_ratio: float = 0.15,
+                seed: int = 42) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Stratifikovaně rozdělí data na trénovací a testovací část.
+
+    Rozdělení je PRVNÍ krok předzpracování: spustí se ještě před výpočtem
+    statistických testů a křížové validace, takže testovací část zůstane
+    zcela nedotčená a nepodílí se na žádné analýze ani ladění.
+
+    Návrat : ``(trenovaci_df, testovaci_df)`` – obě části mají obnovený
+    index ``0..n-1``. Výchozí poměr je 85 % trénovací / 15 % testovací.
+    """
+    if not 0.0 < test_ratio < 0.5:
+        raise ValueError("test_ratio musí být v rozsahu (0, 0.5).")
+    trenovaci, testovaci = train_test_split(
+        data, test_size=test_ratio, random_state=seed, stratify=data["target"])
+    return trenovaci.reset_index(drop=True), testovaci.reset_index(drop=True)
 
 # ---------------------------------------------------------------------------
 # Feature engineering
@@ -153,10 +180,10 @@ def sestav_kroky(jmeno_skaleru: str) -> list[tuple]:
 
 
 def linearni_kroky() -> list[tuple]:
-    """Pipeline pro lineární model: winsorizace → imputace → PowerTransformer."""
+    """Pipeline pro lineární model: winsorizace → imputace → StandardScaler."""
     return [("fe", FeatureBuilder()),
             ("imputer", SimpleImputer(strategy="median")),
-            ("mocnina", PowerTransformer(method="yeo-johnson"))]
+            ("skaler", StandardScaler())]
 
 
 def sestav_pipeline(model, jmeno_skaleru: str | None = None, linearni: bool = False) -> Pipeline:
