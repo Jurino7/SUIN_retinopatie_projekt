@@ -40,9 +40,9 @@ def predzpracuj(x: pd.DataFrame):
 
     FeatureBuilder (součást pipeline) aplikuje parametry learned na trénovacích
     datech: winsorizaci, agregace úrovní detektorů a imputaci chybějících
-    hodnot (SimpleImputer(strategy='median')). Protože jde o součást samotné
+    hodnot (KNNImputer). Protože jde o součást samotné
     pipeline, voláme pouze převedení sloupců na správné typy; žádný řádek se
-    neodstraňuje, chybějící hodnoty se doplní naučenými mediány.
+    neodstraňuje, chybějící hodnoty se doplní podle nejbližších sousedů.
     """
     x = x.copy()
     # číselné sloupce: prázdná pole i DESÍTKOVÁ ČÁRKA (česká desetinná tečka

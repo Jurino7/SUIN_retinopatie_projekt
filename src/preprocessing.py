@@ -13,7 +13,7 @@ Poskytuje :
 - ``sestav_kroky`` / ``linearni_kroky`` : šablony fronty transformátorů
   pro jednotlivé rodiny modelů.
 
-Veškeré parametry (hranice pro winsorizaci, statistiky pro imputaci) se učí
+Veškeré parametry (hranice pro winsorizaci, sousedi pro KNNImputer) se učí
 pouze na trénovacích datech, aby nedocházelo k úniku informace z validační /
 testovací části dat. Transformace nikdy neodstraní řádek – predikce musí
 vzniknout pro každý vstupní vzorek.
@@ -23,7 +23,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
-from sklearn.impute import SimpleImputer
+from sklearn.impute import KNNImputer
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import RobustScaler, StandardScaler
@@ -173,16 +173,16 @@ def sestav_kroky(jmeno_skaleru: str) -> list[tuple]:
               "standard": StandardScaler}.get(jmeno_skaleru)
     if skaler is not None:
         return [("fe", FeatureBuilder()),
-                ("imputer", SimpleImputer(strategy="median")),
+                ("imputer", KNNImputer(n_neighbors=5)),
                 ("skaler", skaler())]
     return [("fe", FeatureBuilder()),
-            ("imputer", SimpleImputer(strategy="median"))]
+            ("imputer", KNNImputer(n_neighbors=5))]
 
 
 def linearni_kroky() -> list[tuple]:
     """Pipeline pro lineární model: winsorizace → imputace → StandardScaler."""
     return [("fe", FeatureBuilder()),
-            ("imputer", SimpleImputer(strategy="median")),
+            ("imputer", KNNImputer(n_neighbors=5)),
             ("skaler", StandardScaler())]
 
 

@@ -2,7 +2,7 @@
 
 Postup:
 
-1. načte trénovací data (``data/train.csv``, volitelně XLSX),
+1. načte trénovací data (``data/train.csv``),
 2. rozdělí je stratifikovaně na trénovací a nedotčenou holdout množinu
    (poměr z ``holdout_ratio``; 0 = bez splitu),
 3. na trénovací části paralelně (joblib, n_jobs=-1) provede výběr modelu
@@ -17,8 +17,7 @@ Postup:
    (i s naučeným předzpracováním a prahem) do ``models/``.
 
 Spuštění:
-
-    python train.py                 # použije config/config.json
+python train.py                 # použije config/config.json
     python train.py --data data/ocni_nalez.csv
 """
 from __future__ import annotations
@@ -160,7 +159,7 @@ def uloz_model(pipeline, souhrn: dict, models_dir: Path):
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Trénování detekce retinopatie")
-    parser.add_argument("--data", dest="data", help="cesta k trénovacím datům (CSV/XLSX)")
+    parser.add_argument("--data", dest="data", help="cesta k trénovacím datům (CSV)")
     args = parser.parse_args()
 
     konfig = _nacti_konfiguraci()

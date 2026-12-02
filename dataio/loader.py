@@ -1,4 +1,4 @@
-"""Načítání datových souborů (CSV i XLSX)."""
+"""Načítání datového souboru (CSV)."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -12,11 +12,9 @@ def nacti_data(cesta: str | Path) -> pd.DataFrame:
     if not cesta.exists():
         raise FileNotFoundError(f"Vstupní soubor neexistuje: {cesta}")
 
-    if cesta.suffix.lower() in {".csv"}:
-        data = pd.read_csv(cesta)
-    elif cesta.suffix.lower() in {".xlsx", ".xls"}:
-        data = pd.read_excel(cesta)
-    else: raise ValueError(f"Nepodporovaný formát vstupu: {cesta.suffix}")
+    if cesta.suffix.lower() != ".csv":
+        raise ValueError(f"Nepodporovaný formát vstupu: {cesta.suffix} (očekáván .csv)")
+    data = pd.read_csv(cesta)
     if TARGET not in data.columns:
         raise ValueError(f"Chybí sloupec '{TARGET}' v souboru {cesta}.")
     return data

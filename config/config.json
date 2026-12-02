@@ -1,5 +1,5 @@
 {
-  "data_path": "data/ocni_nalez.csv",
+  "data_path": "data/train.csv",
   "models_dir": "models",
   "logs_dir": "logs",
   "test_seed": 42,
