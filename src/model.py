@@ -9,7 +9,8 @@ Kandidáti :
   robustní vůči odlehlým hodnotám i chybějícím hodnotám,
 - ``RandomForestClassifier`` – bagging lesů,
 - ``ExtraTreesClassifier`` – extrémně randomizované lesy,
-- ``LogisticRegression`` – lineární základna s Yeo-Johnson transformací.
+- ``LogisticRegression`` – lineární model po standardizaci příznaků; mřížka je
+  vyladěna (L1 regularizace, C = 3; l1_ratio = 0 v ``_logreg`` dává L2).
 """
 from __future__ import annotations
 
@@ -40,6 +41,14 @@ class Kandidat:
 # ---------------------------------------------------------------------------
 # Kandidáti modelů
 # ---------------------------------------------------------------------------
+
+
+def _logreg(p: dict) -> LogisticRegression:
+    """Logistická regrese: l1_ratio = 0 → L2 (lbfgs), l1_ratio > 0 → L1 / elastic net (saga)."""
+    kw = dict(C=p["C"], max_iter=10000, tol=1e-4, random_state=p["seed"])
+    if p["l1_ratio"] == 0.0:
+        return LogisticRegression(**kw)
+    return LogisticRegression(solver="saga", l1_ratio=p["l1_ratio"], **kw)
 
 
 def _kandidati() -> list[Kandidat]:
@@ -87,11 +96,10 @@ def _kandidati() -> list[Kandidat]:
     )
     lr = Kandidat(
         nazev="LogisticRegression",
-        sestroj=lambda p: sestav_pipeline(
-            LogisticRegression(C=p["C"], max_iter=5000, random_state=p["seed"]),
-            linearni=True),
+        sestroj=lambda p: sestav_pipeline(_logreg(p), linearni=True),
         mrizky=[
-            {"C": [0.01, 0.1, 1.0, 10.0], "seed": [42]},
+            # vyladěno: L1 (l1_ratio = 1) s C = 3 vychází nejlépe
+            {"C": [3.0], "l1_ratio": [1.0], "seed": [42]},
         ],
     )
     return [hgb, rf, et, lr]
